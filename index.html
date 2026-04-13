@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Оценка компетенций — Otello Style</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <style>
+        :root {
+            --primary-color: #2CD46B;
+            --bg-color: #F5F5F5;
+            --card-bg: #FFFFFF;
+            --text-color: #333333;
+            --radius: 24px;
+            --shadow: 0 10px 30px rgba(0, 0, 0, 0.05);
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 40px 0;
+        }
+
+        .container { width: 100%; max-width: 900px; padding: 20px; }
+
+        .card {
+            background: var(--card-bg);
+            padding: 50px;
+            border-radius: var(--radius);
+            box-shadow: var(--shadow);
+            text-align: center;
+        }
+
+        .heart-icon {
+            width: 80px;
+            height: 80px;
+            margin-bottom: 20px;
+            animation: float 3s ease-in-out infinite;
+        }
+
+        @keyframes float {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-10px); }
+        }
+
+        h1 { margin-bottom: 20px; font-weight: 800; font-size: 28px; }
+        h2 { color: var(--primary-color); margin-top: 40px; margin-bottom: 20px; text-align: left; font-size: 22px; border-left: 4px solid var(--primary-color); padding-left: 15px; }
+        p { color: #666; margin-bottom: 24px; }
+
+        input[type="text"], textarea {
+            width: 100%;
+            padding: 16px 20px;
+            border-radius: 16px;
+            border: 2px solid #EEE;
+            font-size: 15px;
+            margin-bottom: 10px;
+            outline: none;
+            transition: border-color 0.3s;
+            font-family: inherit;
+        }
+
+        textarea { resize: vertical; min-height: 100px; margin-top: 10px; line-height: 1.4; }
+        input[type="text"]:focus, textarea:focus { border-color: var(--primary-color); }
+
+        .btn-group { display: flex; gap: 12px; justify-content: center; margin-top: 10px; }
+
+        button {
+            padding: 16px 24px;
+            border-radius: 16px;
+            border: none;
+            cursor: pointer;
+            font-weight: 600;
+            transition: all 0.3s;
+        }
+
+        .btn-primary { background-color: var(--primary-color); color: white; }
+        .btn-outline { background-color: #f0f0f0; color: #333; }
+        .btn-primary:hover { transform: translateY(-2px); opacity: 0.9; }
+
+        .hidden { display: none !important; }
+        
+        .question-block { text-align: left; margin-bottom: 35px; padding-bottom: 20px; border-bottom: 1px solid #F0F0F0; }
+        .options { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 12px; }
+        .option-card {
+            padding: 15px 10px;
+            border: 2px solid #F0F0F0;
+            border-radius: 15px;
+            cursor: pointer;
+            text-align: center;
+            font-size: 14px;
+            font-weight: 600;
+            transition: 0.2s;
+        }
+        .option-card:hover { border-color: var(--primary-color); }
+        .option-card.active { background-color: var(--primary-color); border-color: var(--primary-color); color: white; }
+
+        #btn-export { width: 100%; margin-top: 30px; font-size: 18px; position: sticky; bottom: 20px; box-shadow: 0 10px 20px rgba(44, 212, 107, 0.3); }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div id="screen-auth" class="card">
+        <svg class="heart-icon" viewBox="0 0 200 200">
+            <path fill="#2CD46B" d="M100,180 C100,180 20,120 20,65 C20,35 50,20 75,20 C90,20 100,35 100,35 C100,35 110,20 125,20 C150,20 180,35 180,65 C180,120 100,180 100,180 Z" />
+        </svg>
+        <h1>Оценка компетенций</h1>
+        
+        <div id="auth-step-main">
+            <p>Введите ваше ФИО</p>
+            <input type="text" id="user-name" placeholder="Иванов Иван Иванович">
+            <div class="btn-group">
+                <button class="btn-primary" onclick="handleAuth('employee')">Я сотрудник</button>
+                <button class="btn-outline" onclick="handleAuth('manager_step')">Я руководитель</button>
+            </div>
+        </div>
+
+        <div id="auth-step-target" class="hidden">
+            <p>Напиши ФИО своего сотрудника</p>
+            <input type="text" id="target-name" placeholder="Петров Петр Петрович">
+            <div class="btn-group">
+                <button class="btn-primary" onclick="handleAuth('manager_final')">Далее</button>
+                <button class="btn-outline" onclick="resetSteps()">Назад</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="screen-quiz" class="card hidden">
+        <h1 id="quiz-title">Опрос</h1>
+        <div id="questions-container"></div>
+        <button id="btn-export" class="btn-primary hidden" onclick="exportToExcel()">📥 Скачать отчет в Excel</button>
+    </div>
+</div>
+
+<script>
+    let userData = {
+        name: '',
+        targetName: '',
+        role: '',
+        responses: {}
+    };
+
+    const sections = [
+        {
+            title: "Умение давать обратную связь",
+            questions: [
+                "Описываю факты/поведение, а не даю характеристику личности",
+                "Выбираю подходящий момент/формат и говорю уважительно, чтобы помочь улучшить результат",
+                "Завершаю обратную связь конкретным следующим шагом и проверяю понимание",
+                "Принимаю обратную связь и использую ее для своего роста"
+            ]
+        },
+        {
+            title: "Постановка задач по SMART",
+            questions: [
+                "Формулирую задачу так, чтобы было понятно, каким должен быть результат",
+                "Задаю критерии, по которым можно проверить качество и понять “готово/не готово”",
+                "Согласую всё так, чтобы задачу можно было реально выполнить, и она вела к цели"
+            ]
+        },
+        {
+            title: "Тайм-менеджмент и поглотители времени",
+            questions: [
+                "Умею управлять временем и ресурсами, чтобы успевать в срок",
+                "Регулярно планирую задачи и расставляю приоритеты"
+            ]
+        },
+        {
+            title: "Умение договариваться",
+            questions: [
+                "Активно слушаю и принимаю мнение собеседника",
+                "Чётко и понятно выражаю свои мысли",
+                "Аргументированно отстаиваю свою точку зрения, учитываю мнения других",
+                "Стремлюсь найти общее решение, если мнения разные"
+            ]
+        },
+        {
+            title: "Умение анализировать",
+            questions: [
+                "Умею собирать и упорядочивать информацию",
+                "Нахожу ошибки в своей работе и выявляю причины",
+                "Умею делать выводы из данных"
+            ]
+        },
+        {
+            title: "Владение Excel",
+            questions: [
+                "Владею и применяю на практике формулы",
+                "Умею делать сводные таблицы, диаграммы"
+            ]
+        },
+        {
+            title: "Выстраивание партнерских отношений с руководителем",
+            questions: [
+                "Умею кратко формулировать суть кейса и цель",
+                "Умею описывать по кейсу факты: что уже сделано и что нужно сделать",
+                "Предлагаю 2–3 варианта решения с плюсами/минусами",
+                "Чётко формулирую, какая помощь от руководителя мне нужна"
+            ]
+        }
+    ];
+
+    const scale = [
+        { val: 0, text: "Никогда" },
+        { val: 1, text: "Иногда" },
+        { val: 2, text: "Часто" },
+        { val: 3, text: "Всегда" }
+    ];
+
+    function handleAuth(action) {
+        const nameVal = document.getElementById('user-name').value.trim();
+        if (!nameVal) return alert('Пожалуйста, введите ваше ФИО');
+
+        if (action === 'employee') {
+            userData.name = nameVal;
+            userData.targetName = 'Самооценка';
+            userData.role = 'Сотрудник';
+            showQuiz();
+        } else if (action === 'manager_step') {
+            document.getElementById('auth-step-main').classList.add('hidden');
+            document.getElementById('auth-step-target').classList.remove('hidden');
+        } else if (action === 'manager_final') {
+            const targetVal = document.getElementById('target-name').value.trim();
+            if (!targetVal) return alert('Введите ФИО сотрудника');
+            userData.name = nameVal;
+            userData.targetName = targetVal;
+            userData.role = 'Руководитель';
+            showQuiz();
+        }
+    }
+
+    function resetSteps() {
+        document.getElementById('auth-step-target').classList.add('hidden');
+        document.getElementById('auth-step-main').classList.remove('hidden');
+    }
+
+    function showQuiz() {
+        document.getElementById('screen-auth').classList.add('hidden');
+        document.getElementById('screen-quiz').classList.remove('hidden');
+        
+        const container = document.getElementById('questions-container');
+        document.getElementById('quiz-title').innerText = userData.role === 'Сотрудник' ? 'Self-assessment' : 'Manager-assessment';
+        
+        let qIndex = 0;
+        sections.forEach(section => {
+            const h2 = document.createElement('h2');
+            h2.innerText = section.title;
+            container.appendChild(h2);
+
+            section.questions.forEach(qText => {
+                const currentId = `q_${qIndex}`;
+                const qDiv = document.createElement('div');
+                qDiv.className = 'question-block';
+                qDiv.innerHTML = `
+                    <p><strong>${qText}</strong></p>
+                    <div class="options">
+                        ${scale.map(s => `<div class="option-card" data-q="${currentId}" onclick="selectScore('${currentId}', ${s.val}, this, '${section.title}', '${qText}')">${s.val} (${s.text})</div>`).join('')}
+                    </div>
+                    <textarea placeholder="По желанию, опиши ситуации, в которых эти индикаторы проявились наиболее ярко" oninput="updateComment('${currentId}', this.value)"></textarea>
+                `;
+                container.appendChild(qDiv);
+                qIndex++;
+            });
+        });
+        window.scrollTo(0, 0);
+    }
+
+    function selectScore(id, score, element, section, text) {
+        const parent = element.parentElement;
+        parent.querySelectorAll('.option-card').forEach(el => el.classList.remove('active'));
+        element.classList.add('active');
+
+        if (!userData.responses[id]) userData.responses[id] = { comment: '' };
+        userData.responses[id].score = score;
+        userData.responses[id].section = section;
+        userData.responses[id].text = text;
+
+        checkCompletion();
+    }
+
+    function updateComment(id, text) {
+        if (!userData.responses[id]) userData.responses[id] = { score: null };
+        userData.responses[id].comment = text;
+    }
+
+    function checkCompletion() {
+        const totalQuestions = sections.reduce((acc, s) => acc + s.questions.length, 0);
+        const answeredCount = Object.values(userData.responses).filter(r => r.score !== undefined && r.score !== null).length;
+        
+        if (answeredCount === totalQuestions) {
+            document.getElementById('btn-export').classList.remove('hidden');
+        }
+    }
+
+    function exportToExcel() {
+        const tableData = Object.keys(userData.responses).map(key => ({
+            "Кто оценивает": userData.name,
+            "Кого оценивают": userData.targetName,
+            "Роль": userData.role,
+            "Тема": userData.responses[key].section,
+            "Индикатор": userData.responses[key].text,
+            "Оценка": userData.responses[key].score,
+            "Комментарий/Ситуация": userData.responses[key].comment
+        }));
+
+        const worksheet = XLSX.utils.json_to_sheet(tableData);
+        const workbook = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(workbook, worksheet, "Оценка");
+        
+        const fileName = `Оценка_${userData.name.replace(/\s+/g, '_')}.xlsx`;
+        XLSX.writeFile(workbook, fileName);
+    }
+</script>
+
+</body>
+</html>
